@@ -2,12 +2,17 @@
 excludes:
   - /wordlists/
   - /target/
-  - Cargo.lock
+  - go.sum
 languages:
   lorem:
     includes:
       - src/*
       - .spellr.yml
-  rust:
+  go:
     includes:
-      - '*.rs'
+      - '*.go'
+  ruby:
+    includes: # Filtered using gitignore format
+      - "*.dave"
+    hashbangs:
+      - 'dave'
