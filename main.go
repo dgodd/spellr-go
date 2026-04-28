@@ -70,15 +70,15 @@ func main() {
 		}
 		if excludes.Match(path) {
 			if d.IsDir() {
-				fmt.Println("Skip DIR:", path)
+				// fmt.Println("Skip DIR:", path)
 				return fs.SkipDir
 			} else {
-				fmt.Println("Skip FILE:", path)
+				// fmt.Println("Skip FILE:", path)
 				return nil
 			}
 		}
 		if d.IsDir() {
-			fmt.Println("DIR:", path)
+			// fmt.Println("DIR:", path)
 			return nil
 		}
 		if filepath.Ext(path) == ".md" {
