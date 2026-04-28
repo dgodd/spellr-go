@@ -1,12 +1,14 @@
 package main
 
 import (
+	"bufio"
 	_ "embed"
 	"fmt"
 	"io/fs"
 	"log"
 	"os"
 	"path/filepath"
+	"strings"
 
 	"github.com/moby/patternmatcher"
 	"github.com/pkg/errors"
@@ -36,6 +38,32 @@ func readConfig() (Config, error) {
 	return config, nil
 }
 
+func readGitIgnore() ([]string, error) {
+	var excludes []string
+	file, err := os.Open(".gitignore")
+	if err != nil {
+		// log.Fatal(err)
+		// TODO: CHECK THAT IT WAS A NOT EXIST
+		return nil, nil
+	}
+	defer file.Close() // Ensure the file is closed when the function finishes
+
+	scanner := bufio.NewScanner(file)
+	for scanner.Scan() {
+		line := scanner.Text() // Get the current line as a string
+		line = strings.TrimSpace(line)
+		if line == "" || strings.HasPrefix(line, "#") {
+			continue // Skip empty lines and comments
+		}
+		excludes = append(excludes, line)
+	}
+	if err := scanner.Err(); err != nil {
+		return nil, err
+	}
+	fmt.Println(excludes)
+	return excludes, nil
+}
+
 //go:embed default.spellr.yml
 var defaultConfigData []byte
 
@@ -58,8 +86,9 @@ func main() {
 	if err != nil {
 		log.Fatalf("error: %v", err)
 	}
+	gitIgnoreExcludes, err := readGitIgnore()
 
-	excludes, err := patternmatcher.New(append(config.Excludes, defaultConfig.Excludes...))
+	excludes, err := patternmatcher.New(append(append(config.Excludes, defaultConfig.Excludes...), gitIgnoreExcludes...))
 	if err != nil {
 		log.Fatalf("error: %v", err)
 	}
@@ -68,16 +97,23 @@ func main() {
 		if err != nil {
 			return err
 		}
-		if matched, err := excludes.MatchesOrParentMatches(path); err != nil {
+		if matched, err := excludes.MatchesOrParentMatches("/" + path); err != nil {
 			return err
 		} else if matched {
-			return nil // TODO: EXCLUDE DIRECTORY
+			if d.IsDir() {
+				fmt.Println("Skip DIR:", path)
+				return fs.SkipDir
+			} else {
+				fmt.Println("Skip FILE:", path)
+				return nil
+			}
 		}
 		if d.IsDir() {
+			fmt.Println("DIR:", path)
 			return nil
 		}
 		if filepath.Ext(path) == ".md" {
-			fmt.Println(path)
+			fmt.Println("   ", path)
 		}
 		return nil
 	})
