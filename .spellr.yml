@@ -2,7 +2,8 @@
 excludes:
   - /wordlists/
   - /target/
-  - go.sum
+  - /default.spellr.yml
+  - /go.sum
 languages:
   lorem:
     includes:

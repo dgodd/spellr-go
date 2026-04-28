@@ -8,6 +8,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"reflect"
 
 	"github.com/git-pkgs/gitignore"
 	"github.com/pkg/errors"
@@ -20,16 +21,49 @@ var defaultConfigData []byte
 //go:embed wordlists
 var wordlistFiles embed.FS
 
+type Language struct {
+	Key      string   `yaml:"-"`
+	Includes []string `yaml:"includes"`
+	includesMatcher *gitignore.Matcher
+	Locale   []string `yaml:"locale"`
+	Hashbangs []string `yaml:"hashbangs"`
+	wordlist map[string]struct{}
+}
+
 type Config struct {
 	KeyHeuristicWeight int      `yaml:"key_heuristic_weight"`
 	Excludes           []string `yaml:"excludes"`
-	Languages          map[string]struct {
-		// Key      string   `yaml:"key"`
-		Includes []string `yaml:"includes"`
-		Locale   []string `yaml:"locale"`
-		Hashbangs []string `yaml:"hashbangs"`
-		Wordlist map[string]struct{} `yaml:"-"`
-	} `yaml:"languages"`
+	Languages          map[string]Language `yaml:"languages"`
+}
+
+func isNil(i interface{}) bool {
+   return i == nil || reflect.ValueOf(i).IsNil()
+}
+
+func (c *Config) MatchingLanguages(filename string) ([]*Language, error) {
+	// TODO: shebang
+	var matchingLangs []*Language
+	for key, value := range c.Languages {
+		if key == "go" {
+			fmt.Println("MatchingLanguages:", value.Key, value.includesMatcher)
+		}
+		if !isNil(value.includesMatcher) && value.includesMatcher.Match(filename) {
+			matchingLangs = append(matchingLangs, &value)
+		}
+	}
+	return matchingLangs, nil
+}
+
+func (c *Config) init() error {
+	for key, value := range c.Languages {
+		value.Key = key
+		value.includesMatcher = &gitignore.Matcher{}
+		for _, pattern := range value.Includes {
+			value.includesMatcher.AddPatterns([]byte(pattern), "")
+		}
+		c.Languages[key] = value
+	}
+	return nil
 }
 
 func (c *Config) loadWordlists(wordlistFS fs.ReadFileFS) error {
@@ -45,12 +79,12 @@ func (c *Config) loadWordlists(wordlistFS fs.ReadFileFS) error {
 		if err != nil {
 			return err
 		}
-		value.Wordlist = make(map[string]struct{})
+		value.wordlist = make(map[string]struct{})
 		for _, word := range strings.Split(string(txt), "\n") {
 			if word == "" {
 				continue
 			}
-			value.Wordlist[word] = struct{}{}
+			value.wordlist[word] = struct{}{}
 		}
 		c.Languages[key] = value
 	}
@@ -68,8 +102,8 @@ func (c *Config) merge(other Config) {
 			data.Includes = append(data.Includes, value.Includes...)
 			data.Locale = append(data.Locale, value.Locale...)
 			data.Hashbangs = append(data.Hashbangs, value.Hashbangs...)
-			for k, _ := range value.Wordlist {
-				data.Wordlist[k] = struct{}{}
+			for k, _ := range value.wordlist {
+				data.wordlist[k] = struct{}{}
 			}
 			c.Languages[key] = data
 		} else {
@@ -88,11 +122,15 @@ func readConfigs() (Config, error) {
 	}
 	wordlistFiles2, _ := fs.Sub(wordlistFiles, "wordlists")
 	wordlistFiles3, _ := wordlistFiles2.(fs.ReadFileFS)
+	err = config.init()
+	if err != nil {
+		return Config{}, errors.Wrap(err, "failed to init matchers")
+	}
 	err = config.loadWordlists(wordlistFiles3)
 	if err != nil {
 		return Config{}, errors.Wrap(err, "failed to load default wordlists")
 	}
-	fmt.Println("loaded default wordlists", config.Languages["shell"].Wordlist)
+	fmt.Println("loaded default wordlists", config.Languages["shell"].wordlist)
 
 	// Read the repository config (if it exists)
 	var repoConfig Config
@@ -107,10 +145,14 @@ func readConfigs() (Config, error) {
 	if err != nil {
 		return Config{}, errors.Wrap(err, "failed to unmarshal config")
 	}
+	err = repoConfig.init()
+	if err != nil {
+		return Config{}, errors.Wrap(err, "failed to init matchers")
+	}
 	wordlistFiles := os.DirFS(".spellr_wordlists")
 	wordlistFiles3, _ = wordlistFiles.(fs.ReadFileFS)
 	err = repoConfig.loadWordlists(wordlistFiles3)
-	// fmt.Println("loaded wordlists", repoConfig.Languages["lorem"].Wordlist)
+	// fmt.Println("loaded wordlists", repoConfig.Languages["lorem"].wordlist)
 
 	// Merge the default and repository configs
 	config.merge(repoConfig)
@@ -148,8 +190,15 @@ func main() {
 			// fmt.Println("DIR:", path)
 			return nil
 		}
+
+		matchingLangs, err := config.MatchingLanguages(path)
+		if err != nil || len(matchingLangs) == 0 {
+			// fmt.Println("   ERR: ", err, path)
+			return nil
+		}
+
 		// if filepath.Ext(path) == ".md" {
-		fmt.Println("   ", path)
+		fmt.Println("   ", path, len(matchingLangs))
 		// }
 		return nil
 	})
