@@ -61,7 +61,8 @@ func main() {
 
 	excludes := gitignore.New(".")
 	for _, pattern := range append(config.Excludes, defaultConfig.Excludes...) {
-		excludes.AddPatterns([]byte(pattern), ".")
+		// fmt.Println("exclude:", pattern)
+		excludes.AddPatterns([]byte(pattern), "")
 	}
 
 	filepath.WalkDir(".", func(path string, d fs.DirEntry, err error) error {
@@ -81,9 +82,9 @@ func main() {
 			// fmt.Println("DIR:", path)
 			return nil
 		}
-		if filepath.Ext(path) == ".md" {
-			fmt.Println("   ", path)
-		}
+		// if filepath.Ext(path) == ".md" {
+		fmt.Println("   ", path)
+		// }
 		return nil
 	})
 }

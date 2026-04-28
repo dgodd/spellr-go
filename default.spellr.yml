@@ -5,6 +5,7 @@ key_minimum_length: 6
 
 excludes: # this list is parsed with the .gitignore format
   - .git/
+  - .gitignore
   - .spellr_wordlists/
   - .DS_Store
   - Gemfile.lock
