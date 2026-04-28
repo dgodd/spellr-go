@@ -11,8 +11,3 @@ languages:
   go:
     includes:
       - '*.go'
-  ruby:
-    includes: # Filtered using gitignore format
-      - "*.dave"
-    hashbangs:
-      - 'dave'
