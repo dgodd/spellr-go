@@ -1,16 +1,14 @@
 package main
 
 import (
-	"bufio"
 	_ "embed"
 	"fmt"
 	"io/fs"
 	"log"
 	"os"
 	"path/filepath"
-	"strings"
 
-	"github.com/moby/patternmatcher"
+	"github.com/git-pkgs/gitignore"
 	"github.com/pkg/errors"
 	"go.yaml.in/yaml/v3"
 )
@@ -38,32 +36,6 @@ func readConfig() (Config, error) {
 	return config, nil
 }
 
-func readGitIgnore() ([]string, error) {
-	var excludes []string
-	file, err := os.Open(".gitignore")
-	if err != nil {
-		// log.Fatal(err)
-		// TODO: CHECK THAT IT WAS A NOT EXIST
-		return nil, nil
-	}
-	defer file.Close() // Ensure the file is closed when the function finishes
-
-	scanner := bufio.NewScanner(file)
-	for scanner.Scan() {
-		line := scanner.Text() // Get the current line as a string
-		line = strings.TrimSpace(line)
-		if line == "" || strings.HasPrefix(line, "#") {
-			continue // Skip empty lines and comments
-		}
-		excludes = append(excludes, line)
-	}
-	if err := scanner.Err(); err != nil {
-		return nil, err
-	}
-	fmt.Println(excludes)
-	return excludes, nil
-}
-
 //go:embed default.spellr.yml
 var defaultConfigData []byte
 
@@ -86,20 +58,17 @@ func main() {
 	if err != nil {
 		log.Fatalf("error: %v", err)
 	}
-	gitIgnoreExcludes, err := readGitIgnore()
 
-	excludes, err := patternmatcher.New(append(append(config.Excludes, defaultConfig.Excludes...), gitIgnoreExcludes...))
-	if err != nil {
-		log.Fatalf("error: %v", err)
+	excludes := gitignore.New(".")
+	for _, pattern := range append(config.Excludes, defaultConfig.Excludes...) {
+		excludes.AddPatterns([]byte(pattern), ".")
 	}
 
 	filepath.WalkDir(".", func(path string, d fs.DirEntry, err error) error {
 		if err != nil {
 			return err
 		}
-		if matched, err := excludes.MatchesOrParentMatches("/" + path); err != nil {
-			return err
-		} else if matched {
+		if excludes.Match(path) {
 			if d.IsDir() {
 				fmt.Println("Skip DIR:", path)
 				return fs.SkipDir
