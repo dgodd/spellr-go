@@ -71,27 +71,27 @@ func (c *Config) init() error {
 	return nil
 }
 
-func (c *Config) loadWordlists(wordlistFS fs.ReadFileFS) error {
-	// TODO: HANDLE THE DIFFERENCES BETWEEN DEFAULT AND REPO CONFIG
-	// eg. we should embed the default wordlists as an FS and use that instead of CWD
+func (c *Config) loadWordlists(wordlistFSs ...fs.ReadFileFS) error {
 	for key, value := range c.Languages {
-		// TODO: LOCALES
-		txt, err := wordlistFS.ReadFile(key+".txt")
-		// fmt.Println("reading wordlist for", key, err)
-		if os.IsNotExist(err) {
-			continue
-		}
-		if err != nil {
-			return err
-		}
 		value.wordlist = make(map[string]struct{})
-		for _, word := range strings.Split(string(txt), "\n") {
-			if word == "" {
+		for _, wordlistFS := range wordlistFSs {
+			// TODO: LOCALES
+			txt, err := wordlistFS.ReadFile(key+".txt")
+			// fmt.Println("reading wordlist for", key, err)
+			if os.IsNotExist(err) {
 				continue
 			}
-			value.wordlist[word] = struct{}{}
+			if err != nil {
+				return err
+			}
+			for word := range strings.SplitSeq(string(txt), "\n") {
+				if word == "" {
+					continue
+				}
+				value.wordlist[word] = struct{}{}
+			}
+			c.Languages[key] = value
 		}
-		c.Languages[key] = value
 	}
 	return nil
 }
@@ -131,17 +131,10 @@ func readConfigs() (Config, error) {
 	if err != nil {
 		return Config{}, errors.Wrap(err, "failed to unmarshal default config")
 	}
-	wordlistFiles2, _ := fs.Sub(wordlistFiles, "wordlists")
-	wordlistFiles3, _ := wordlistFiles2.(fs.ReadFileFS)
 	err = config.init()
 	if err != nil {
 		return Config{}, errors.Wrap(err, "failed to init matchers")
 	}
-	err = config.loadWordlists(wordlistFiles3)
-	if err != nil {
-		return Config{}, errors.Wrap(err, "failed to load default wordlists")
-	}
-	fmt.Println("loaded default wordlists", config.Languages["shell"].wordlist)
 
 	// Read the repository config (if it exists)
 	var repoConfig Config
@@ -160,13 +153,21 @@ func readConfigs() (Config, error) {
 	if err != nil {
 		return Config{}, errors.Wrap(err, "failed to init matchers")
 	}
-	wordlistFiles := os.DirFS(".spellr_wordlists")
-	wordlistFiles3, _ = wordlistFiles.(fs.ReadFileFS)
-	err = repoConfig.loadWordlists(wordlistFiles3)
-	// fmt.Println("loaded wordlists", repoConfig.Languages["lorem"].wordlist)
 
 	// Merge the default and repository configs
 	config.merge(repoConfig)
+
+	// Load the wordlists
+	wordlistFiles1A, _ := fs.Sub(wordlistFiles, "wordlists")
+	wordlistFiles1B, _ := wordlistFiles1A.(fs.ReadFileFS)
+	wordlistFiles2A := os.DirFS(".spellr_wordlists")
+	wordlistFiles2B, _ := wordlistFiles2A.(fs.ReadFileFS)
+	err = config.loadWordlists([]fs.ReadFileFS{wordlistFiles1B, wordlistFiles2B}...)
+	if err != nil {
+		return Config{}, errors.Wrap(err, "failed to load default wordlists")
+	}
+	fmt.Println("loaded shell wordlists", len(config.Languages["shell"].wordlist))
+	fmt.Println("loaded english wordlists", len(config.Languages["english"].wordlist))
 
 	return config, nil
 }
