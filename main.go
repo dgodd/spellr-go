@@ -45,14 +45,20 @@ func isNil(i interface{}) bool {
 	return i == nil || reflect.ValueOf(i).IsNil()
 }
 
+func (c *Config) AlwaysLangs() []*Language {
+	var alwaysLangs []*Language
+	for _, value := range c.Languages {
+		if len(value.Includes) == 0 && len(value.Hashbangs) == 0 {
+			alwaysLangs = append(alwaysLangs, &value)
+		}
+	}
+	return alwaysLangs
+}
+
 func (c *Config) MatchingLanguages(filename string) ([]*Language, error) {
 	// TODO: shebang
 	var matchingLangs []*Language
 	for _, value := range c.Languages {
-		if len(value.Includes) == 0 && len(value.Hashbangs) == 0 {
-			matchingLangs = append(matchingLangs, &value)
-			continue
-		}
 		if !isNil(value.includesMatcher) && value.includesMatcher.Match(filename) {
 			matchingLangs = append(matchingLangs, &value)
 		}
@@ -73,25 +79,30 @@ func (c *Config) init() error {
 }
 
 func (c *Config) loadWordlists(wordlistFSs ...fs.ReadFileFS) error {
-	for key, value := range c.Languages {
-		value.wordlist = make(map[string]struct{})
+	for key, language := range c.Languages {
+		language.wordlist = make(map[string]struct{})
 		for _, wordlistFS := range wordlistFSs {
-			// TODO: LOCALES
-			txt, err := wordlistFS.ReadFile(key + ".txt")
-			// fmt.Println("reading wordlist for", key, err)
-			if os.IsNotExist(err) {
-				continue
-			}
-			if err != nil {
-				return err
-			}
-			for word := range strings.SplitSeq(string(txt), "\n") {
-				if word == "" {
+			for _, locale := range append(language.Locale, "") {
+				filename := key + ".txt"
+				if locale != "" {
+					filename = filepath.Join(key, locale+".txt")
+				}
+				txt, err := wordlistFS.ReadFile(filename)
+				// fmt.Println("reading wordlist for", key, err)
+				if os.IsNotExist(err) {
 					continue
 				}
-				value.wordlist[word] = struct{}{}
+				if err != nil {
+					return err
+				}
+				for word := range strings.SplitSeq(string(txt), "\n") {
+					if word == "" {
+						continue
+					}
+					language.wordlist[word] = struct{}{}
+				}
+				c.Languages[key] = language
 			}
-			c.Languages[key] = value
 		}
 	}
 	return nil
@@ -167,8 +178,8 @@ func readConfigs() (Config, error) {
 	if err != nil {
 		return Config{}, errors.Wrap(err, "failed to load default wordlists")
 	}
-	fmt.Println("loaded shell wordlists", len(config.Languages["shell"].wordlist))
-	fmt.Println("loaded english wordlists", len(config.Languages["english"].wordlist))
+	// fmt.Println("loaded shell wordlists", len(config.Languages["shell"].wordlist))
+	// fmt.Println("loaded english wordlists", len(config.Languages["english"].wordlist))
 
 	return config, nil
 }
@@ -182,9 +193,11 @@ func main() {
 
 	excludes := gitignore.New(".")
 	for _, pattern := range config.Excludes {
-		fmt.Println("exclude:", pattern)
+		// fmt.Println("exclude:", pattern)
 		excludes.AddPatterns([]byte(pattern), "")
 	}
+
+	alwaysLangs := config.AlwaysLangs()
 
 	filepath.WalkDir(".", func(path string, d fs.DirEntry, err error) error {
 		if err != nil {
@@ -206,21 +219,18 @@ func main() {
 
 		matchingLangs, err := config.MatchingLanguages(path)
 		if err != nil || len(matchingLangs) == 0 {
-			// fmt.Println("   ERR: ", err, path)
 			return nil
 		}
 
-		// if filepath.Ext(path) == ".md" {
-		fmt.Println("   ", path, len(matchingLangs))
+		fmt.Println("   ", path, len(matchingLangs)+len(alwaysLangs))
 		b, err := os.ReadFile(path)
 		if err != nil {
 			return err
 		}
 		tokens := tokenize(string(b))
 		fmt.Println("   ", len(tokens), "tokens")
-		findTokensMissingInLanagues(string(b), tokens, &config, matchingLangs)
+		findTokensMissingInLanagues(string(b), tokens, &config, append(alwaysLangs, matchingLangs...))
 		fmt.Println("")
-		// }
 		return nil
 	})
 }
@@ -237,7 +247,7 @@ func isWordChar(b byte) bool {
 	return b >= '0' && b <= '9' || b >= 'A' && b <= 'Z' || b >= 'a' && b <= 'z' || b == '_'
 }
 
-// consumeContractions advances past zero or more [''](?:\p{Ll}{2,}|[a-rt-z]) groups.
+// consumeContractions advances past zero or more [”](?:\p{Ll}{2,}|[a-rt-z]) groups.
 func consumeContractions(text string, i, n int) int {
 	for {
 		if i >= n {
@@ -273,7 +283,7 @@ func consumeContractions(text string, i, n int) int {
 	}
 }
 
-// consumeUpperContractions advances past zero or more ['']\p{Lu}+ groups.
+// consumeUpperContractions advances past zero or more [”]\p{Lu}+ groups.
 func consumeUpperContractions(text string, i, n int) int {
 	for {
 		if i >= n {
