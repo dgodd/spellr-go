@@ -8,8 +8,9 @@ import (
 	"os"
 	"path/filepath"
 	"reflect"
-	"regexp"
 	"strings"
+	"unicode"
+	"unicode/utf8"
 
 	"github.com/git-pkgs/gitignore"
 	"github.com/pkg/errors"
@@ -224,28 +225,169 @@ func main() {
 	})
 }
 
-var (
-	// [Word], [Word]Word [Word]'s [Wordn't]
-	title = `\p{Lu}\p{Ll}+(?:['’](?:\p{Ll}{2,}|[a-rt-z]))*`
-	// [WORD] [WORD]Word [WORDN'T] [WORD]'S [WORD]'s [WORD]s
-	upper = `\p{Lu}+(?:['’]\p{Lu}+)*s?\b`
-	// [word] [word]'s [wordn't]
-	lower = `\p{Ll}+(?:['’](?:\p{Ll}{2,}|[a-rt-z]))*`
-	// for characters in [:alpha:] that aren't in [:lower:] or [:upper:] e.g. Arabic
-	other = `[\p{Lo}\p{Lm}]+`
+func isApostrophe(r rune) bool {
+	return r == '\'' || r == '\u2018' || r == '\u2019'
+}
 
-	// Combine them into the final TERM_RE
-	// TODO: Put a non capture group around each term to make the "|" better?
-	termPattern = strings.Join([]string{title, upper, lower, other}, "|")
-	TERM_RE     = regexp.MustCompile(termPattern)
-)
+func isOtherLetter(r rune) bool {
+	return unicode.In(r, unicode.Lo, unicode.Lm)
+}
+
+func isWordChar(b byte) bool {
+	return b >= '0' && b <= '9' || b >= 'A' && b <= 'Z' || b >= 'a' && b <= 'z' || b == '_'
+}
+
+// consumeContractions advances past zero or more [''](?:\p{Ll}{2,}|[a-rt-z]) groups.
+func consumeContractions(text string, i, n int) int {
+	for {
+		if i >= n {
+			return i
+		}
+		r, sz := utf8.DecodeRuneInString(text[i:])
+		if !isApostrophe(r) {
+			return i
+		}
+		j := i + sz
+		if j >= n {
+			return i
+		}
+		r2, sz2 := utf8.DecodeRuneInString(text[j:])
+		if !unicode.IsLower(r2) {
+			return i
+		}
+		k := j + sz2
+		count := 1
+		for k < n {
+			r3, sz3 := utf8.DecodeRuneInString(text[k:])
+			if !unicode.IsLower(r3) {
+				break
+			}
+			k += sz3
+			count++
+		}
+		if count >= 2 || (r2 >= 'a' && r2 <= 'z' && r2 != 's') {
+			i = k
+		} else {
+			return i
+		}
+	}
+}
+
+// consumeUpperContractions advances past zero or more ['']\p{Lu}+ groups.
+func consumeUpperContractions(text string, i, n int) int {
+	for {
+		if i >= n {
+			return i
+		}
+		r, sz := utf8.DecodeRuneInString(text[i:])
+		if !isApostrophe(r) {
+			return i
+		}
+		j := i + sz
+		if j >= n {
+			return i
+		}
+		r2, sz2 := utf8.DecodeRuneInString(text[j:])
+		if !unicode.IsUpper(r2) {
+			return i
+		}
+		j += sz2
+		for j < n {
+			r3, sz3 := utf8.DecodeRuneInString(text[j:])
+			if !unicode.IsUpper(r3) {
+				break
+			}
+			j += sz3
+		}
+		i = j
+	}
+}
 
 func tokenize(text string) [][]int {
-	tokens := TERM_RE.FindAllStringSubmatchIndex(text, -1)
-	// fmt.Println("   ", len(tokens), "tokens", tokens)
-	// for _, t := range tokens {
-	// 	fmt.Println("      ", text[t[0]:t[1]], t[0], t[1])
-	// }
+	var tokens [][]int
+	i := 0
+	n := len(text)
+
+	for i < n {
+		r, sz := utf8.DecodeRuneInString(text[i:])
+		start := i
+
+		switch {
+		case unicode.IsUpper(r):
+			j := i + sz
+			// title: \p{Lu}\p{Ll}+...
+			if j < n {
+				r2, sz2 := utf8.DecodeRuneInString(text[j:])
+				if unicode.IsLower(r2) {
+					j += sz2
+					for j < n {
+						r3, sz3 := utf8.DecodeRuneInString(text[j:])
+						if !unicode.IsLower(r3) {
+							break
+						}
+						j += sz3
+					}
+					j = consumeContractions(text, j, n)
+					tokens = append(tokens, []int{start, j})
+					i = j
+					continue
+				}
+			}
+			// upper: \p{Lu}+(?:['']\p{Lu}+)*s?\b
+			for j < n {
+				r3, sz3 := utf8.DecodeRuneInString(text[j:])
+				if !unicode.IsUpper(r3) {
+					break
+				}
+				j += sz3
+			}
+			j = consumeUpperContractions(text, j, n)
+			end := j
+			if j < n && text[j] == 's' {
+				k := j + 1
+				if k >= n || !isWordChar(text[k]) {
+					end = k
+				}
+			}
+			if end >= n || !isWordChar(text[end]) {
+				tokens = append(tokens, []int{start, end})
+				i = end
+			} else {
+				i += sz // no word boundary; advance past this Lu and retry
+			}
+
+		case unicode.IsLower(r):
+			// lower: \p{Ll}+(?:[''](...))*
+			j := i + sz
+			for j < n {
+				r2, sz2 := utf8.DecodeRuneInString(text[j:])
+				if !unicode.IsLower(r2) {
+					break
+				}
+				j += sz2
+			}
+			j = consumeContractions(text, j, n)
+			tokens = append(tokens, []int{start, j})
+			i = j
+
+		case isOtherLetter(r):
+			// other: [\p{Lo}\p{Lm}]+
+			j := i + sz
+			for j < n {
+				r2, sz2 := utf8.DecodeRuneInString(text[j:])
+				if !isOtherLetter(r2) {
+					break
+				}
+				j += sz2
+			}
+			tokens = append(tokens, []int{start, j})
+			i = j
+
+		default:
+			i += sz
+		}
+	}
+
 	return tokens
 }
 
