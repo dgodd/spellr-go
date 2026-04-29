@@ -12,6 +12,7 @@ import (
 	"unicode"
 	"unicode/utf8"
 
+	"github.com/fatih/color"
 	"github.com/git-pkgs/gitignore"
 	"github.com/pkg/errors"
 	"go.yaml.in/yaml/v3"
@@ -227,7 +228,7 @@ func main() {
 		if err != nil {
 			return err
 		}
-		tokens := tokenize(string(b))
+		tokens := tokenize(path, string(b))
 		fmt.Println("   ", len(tokens), "tokens")
 		findTokensMissingInLanagues(string(b), tokens, &config, append(alwaysLangs, matchingLangs...))
 		fmt.Println("")
@@ -313,8 +314,29 @@ func consumeUpperContractions(text string, i, n int) int {
 	}
 }
 
-func tokenize(text string) [][]int {
+func printTokenInLine(filename, text string, lineStart, lineNum, colNum, tokenStart, tokenEnd int) {
+	// stuff/main.go:4:2 "fmt"
+	// stuff/main.go:8:0 func main() {
+	// stuff/main.go:11:2 fmt.Printf("Rune: %c, Byte Position: %d, Rune Length: %d\n", runeValue, index, utf8.RuneLen(runeValue))
+	// stuff/main.go:11:6 fmt.Printf("Rune: %c, Byte Position: %d, Rune Length: %d\n", runeValue, index, utf8.RuneLen(runeValue))
+
+	cyan := color.New(color.FgCyan).SprintfFunc()
+	red := color.New(color.FgRed).SprintFunc()
+
+	if filename == "stuff/main.go" {
+		lineEnd := strings.Index(text[lineStart:], "\n")
+		line := text[lineStart : lineStart+lineEnd]
+		prefix := strings.TrimLeft(line[:colNum-1], " \t")
+		text := text[tokenStart:tokenEnd]
+		suffix := strings.TrimRight(line[colNum+(tokenEnd-tokenStart)-1:], " \t")
+		fmt.Printf("%s %s%s%s\n", cyan("%s:%d:%d", filename, lineNum, colNum), prefix, red(text), suffix)
+	}
+}
+
+func tokenize(filename, text string) [][]int {
 	var tokens [][]int
+	lineNum := 0
+	lineStart := 0
 	i := 0
 	n := len(text)
 
@@ -323,6 +345,11 @@ func tokenize(text string) [][]int {
 		start := i
 
 		switch {
+		case r == '\n':
+			lineNum++
+			lineStart = i + sz
+			i += sz
+
 		case unicode.IsUpper(r):
 			j := i + sz
 			// title: \p{Lu}\p{Ll}+...
@@ -338,6 +365,8 @@ func tokenize(text string) [][]int {
 						j += sz3
 					}
 					j = consumeContractions(text, j, n)
+					// fmt.Println("title:", text[start:j], "line:", lineNum+1, "lineStart:", lineStart, "start:", start, "j:", j)
+					printTokenInLine(filename, text, lineStart, lineNum + 1, start - lineStart + 1, start, j)
 					tokens = append(tokens, []int{start, j})
 					i = j
 					continue
