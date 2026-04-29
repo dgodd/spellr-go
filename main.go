@@ -24,6 +24,7 @@ var wordlistFiles embed.FS
 
 type Language struct {
 	Key      string   `yaml:"-"`
+	Addable *bool `yaml:"addable"`
 	Includes []string `yaml:"includes"`
 	includesMatcher *gitignore.Matcher
 	Locale   []string `yaml:"locale"`
@@ -46,9 +47,8 @@ func isNil(i interface{}) bool {
 func (c *Config) MatchingLanguages(filename string) ([]*Language, error) {
 	// TODO: shebang
 	var matchingLangs []*Language
-	for key, value := range c.Languages {
-		if key == "english" {
-			// simply add it
+	for _, value := range c.Languages {
+		if len(value.Includes) == 0 && len(value.Hashbangs) == 0 {
 			matchingLangs = append(matchingLangs, &value)
 			continue
 		}
