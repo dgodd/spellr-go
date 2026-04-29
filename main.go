@@ -7,8 +7,9 @@ import (
 	"log"
 	"os"
 	"path/filepath"
-	"strings"
 	"reflect"
+	"regexp"
+	"strings"
 
 	"github.com/git-pkgs/gitignore"
 	"github.com/pkg/errors"
@@ -31,7 +32,9 @@ type Language struct {
 }
 
 type Config struct {
+	WordMinimumLength int      `yaml:"word_minimum_length"`
 	KeyHeuristicWeight int      `yaml:"key_heuristic_weight"`
+	KeyMinimumLength int      `yaml:"key_minimum_length"`
 	Excludes           []string `yaml:"excludes"`
 	Languages          map[string]Language `yaml:"languages"`
 }
@@ -44,8 +47,10 @@ func (c *Config) MatchingLanguages(filename string) ([]*Language, error) {
 	// TODO: shebang
 	var matchingLangs []*Language
 	for key, value := range c.Languages {
-		if key == "go" {
-			fmt.Println("MatchingLanguages:", value.Key, value.includesMatcher)
+		if key == "english" {
+			// simply add it
+			matchingLangs = append(matchingLangs, &value)
+			continue
 		}
 		if !isNil(value.includesMatcher) && value.includesMatcher.Match(filename) {
 			matchingLangs = append(matchingLangs, &value)
@@ -92,8 +97,14 @@ func (c *Config) loadWordlists(wordlistFS fs.ReadFileFS) error {
 }
 
 func (c *Config) merge(other Config) {
+	if other.WordMinimumLength != 0 {
+		c.WordMinimumLength = other.WordMinimumLength
+	}
 	if other.KeyHeuristicWeight != 0 {
 		c.KeyHeuristicWeight = other.KeyHeuristicWeight
+	}
+	if other.KeyMinimumLength != 0 {
+		c.KeyMinimumLength = other.KeyMinimumLength
 	}
 	c.Excludes = append(c.Excludes, other.Excludes...)
 	for key, value := range other.Languages {
@@ -199,7 +210,59 @@ func main() {
 
 		// if filepath.Ext(path) == ".md" {
 		fmt.Println("   ", path, len(matchingLangs))
+		b, err := os.ReadFile(path)
+		if err != nil {
+			return err
+		}
+		tokens := tokenize(string(b))
+		fmt.Println("   ", len(tokens), "tokens")
+		findTokensMissingInLanagues(string(b), tokens, &config, matchingLangs)
+		fmt.Println("")
 		// }
 		return nil
 	})
+}
+
+var (
+	// [Word], [Word]Word [Word]'s [Wordn't]
+	title  = `\p{Lu}\p{Ll}+(?:['’](?:\p{Ll}{2,}|[a-rt-z]))*`
+	// [WORD] [WORD]Word [WORDN'T] [WORD]'S [WORD]'s [WORD]s
+	upper  = `\p{Lu}+(?:['’]\p{Lu}+)*s?\b`
+	// [word] [word]'s [wordn't]
+	lower  = `\p{Ll}+(?:['’](?:\p{Ll}{2,}|[a-rt-z]))*`
+	// for characters in [:alpha:] that aren't in [:lower:] or [:upper:] e.g. Arabic
+	other  = `[\p{Lo}\p{Lm}]+`
+
+	// Combine them into the final TERM_RE
+	// TODO: Put a non capture group around each term to make the "|" better?
+	termPattern = strings.Join([]string{title, upper, lower, other}, "|")
+	TERM_RE     = regexp.MustCompile(termPattern)
+)
+
+func tokenize(text string) [][]int {
+	tokens := TERM_RE.FindAllStringSubmatchIndex(text, -1)
+	// fmt.Println("   ", len(tokens), "tokens", tokens)
+	// for _, t := range tokens {
+	// 	fmt.Println("      ", text[t[0]:t[1]], t[0], t[1])
+	// }
+	return tokens
+}
+
+func findTokensMissingInLanagues(text string, tokens [][]int, config *Config, matchingLangs []*Language) {
+	for _, t := range tokens {
+		word := strings.ToLower(text[t[0]:t[1]])
+		if len(word) < config.WordMinimumLength {
+			continue
+		}
+		found := false
+		for _, lang := range matchingLangs {
+			if _, ok := lang.wordlist[word]; ok {
+				found = true
+				break
+			}
+		}
+		if !found {
+			fmt.Println("      ", word, t[0], t[1])
+		}
+	}
 }

@@ -49,7 +49,6 @@ languages:
       - .simplecov
     hashbangs:
       - ruby
-
   html:
     includes:
       - "*.html"
