@@ -223,15 +223,35 @@ func main() {
 			return nil
 		}
 
-		fmt.Println("   ", path, len(matchingLangs)+len(alwaysLangs))
 		b, err := os.ReadFile(path)
 		if err != nil {
 			return err
 		}
-		tokens := tokenize(path, string(b))
-		fmt.Println("   ", len(tokens), "tokens")
-		findTokensMissingInLanagues(string(b), tokens, &config, append(alwaysLangs, matchingLangs...))
-		fmt.Println("")
+		handleToken := func(token *Token) {
+			if token.WordLength() < config.WordMinimumLength {
+				return
+			}
+			word := strings.ToLower(token.Text())
+			found := false
+			for _, lang := range alwaysLangs {
+				if _, ok := lang.wordlist[word]; ok {
+					found = true
+					break
+				}
+			}
+			if !found {
+				for _, lang := range matchingLangs {
+					if _, ok := lang.wordlist[word]; ok {
+						found = true
+						break
+					}
+				}
+			}
+			if !found {
+				printTokenInLine(token)
+			}
+		}
+		tokenize(path, string(b), handleToken)
 		return nil
 	})
 }
@@ -337,6 +357,10 @@ func (token *Token) Prefix() string {
 	return strings.TrimLeft(text, " \t")
 }
 
+func (token *Token) WordLength() int {
+	return token.End - token.Start
+}
+
 func (token *Token) Text() string {
 	return token.FullText[token.Start:token.End]
 }
@@ -359,7 +383,7 @@ func printTokenInLine(token *Token) {
 	}
 }
 
-func tokenize(filename, text string) [][]int {
+func tokenize(filename, text string, handleToken func(*Token)) [][]int {
 	var tokens [][]int
 	lineNum := 0
 	lineStart := 0
@@ -392,8 +416,7 @@ func tokenize(filename, text string) [][]int {
 					}
 					j = consumeContractions(text, j, n)
 					// fmt.Println("title:", text[start:j], "line:", lineNum+1, "lineStart:", lineStart, "start:", start, "j:", j)
-					// printTokenInLine(filename, text, lineStart, lineNum + 1, start - lineStart + 1, start, j)
-					printTokenInLine(&Token{
+					handleToken(&Token{
 						Filename:  filename,
 						FullText:  text,
 						LineNum:   lineNum + 1,
@@ -463,23 +486,4 @@ func tokenize(filename, text string) [][]int {
 	}
 
 	return tokens
-}
-
-func findTokensMissingInLanagues(text string, tokens [][]int, config *Config, matchingLangs []*Language) {
-	for _, t := range tokens {
-		word := strings.ToLower(text[t[0]:t[1]])
-		if len(word) < config.WordMinimumLength {
-			continue
-		}
-		found := false
-		for _, lang := range matchingLangs {
-			if _, ok := lang.wordlist[word]; ok {
-				found = true
-				break
-			}
-		}
-		if !found {
-			fmt.Println("      ", word, t[0], t[1])
-		}
-	}
 }
