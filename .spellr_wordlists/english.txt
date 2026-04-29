@@ -138,6 +138,7 @@ shellsplit
 shellwords
 sherson
 simplecov
+src
 stderr
 stdin
 stdlib

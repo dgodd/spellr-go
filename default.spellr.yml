@@ -33,6 +33,10 @@ languages:
       - US
   spellr:
     addable: false
+  go:
+    includes:
+      - 'go.mod'
+      - '*.go'
   ruby:
     includes: # Filtered using gitignore format
       - "*.rb"
