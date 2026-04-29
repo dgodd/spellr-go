@@ -314,22 +314,48 @@ func consumeUpperContractions(text string, i, n int) int {
 	}
 }
 
-func printTokenInLine(filename, text string, lineStart, lineNum, colNum, tokenStart, tokenEnd int) {
-	// stuff/main.go:4:2 "fmt"
-	// stuff/main.go:8:0 func main() {
-	// stuff/main.go:11:2 fmt.Printf("Rune: %c, Byte Position: %d, Rune Length: %d\n", runeValue, index, utf8.RuneLen(runeValue))
-	// stuff/main.go:11:6 fmt.Printf("Rune: %c, Byte Position: %d, Rune Length: %d\n", runeValue, index, utf8.RuneLen(runeValue))
+type Token struct {
+	Filename  string
+	FullText  string
+	LineNum int
+	LineStart  int
+	Start int
+	End   int
+}
 
-	cyan := color.New(color.FgCyan).SprintfFunc()
-	red := color.New(color.FgRed).SprintFunc()
+func (token *Token) ColNum() int {
+	return token.Start - token.LineStart + 1
+}
 
-	if filename == "stuff/main.go" {
-		lineEnd := strings.Index(text[lineStart:], "\n")
-		line := text[lineStart : lineStart+lineEnd]
-		prefix := strings.TrimLeft(line[:colNum-1], " \t")
-		text := text[tokenStart:tokenEnd]
-		suffix := strings.TrimRight(line[colNum+(tokenEnd-tokenStart)-1:], " \t")
-		fmt.Printf("%s %s%s%s\n", cyan("%s:%d:%d", filename, lineNum, colNum), prefix, red(text), suffix)
+func (token *Token) Line() string {
+	lineEnd := strings.Index(token.FullText[token.LineStart:], "\n")
+	return token.FullText[token.LineStart : token.LineStart+lineEnd]
+}
+
+func (token *Token) Prefix() string {
+	text := token.FullText[token.LineStart:token.Start]
+	return strings.TrimLeft(text, " \t")
+}
+
+func (token *Token) Text() string {
+	return token.FullText[token.Start:token.End]
+}
+
+func (token *Token) Suffix() string {
+	lineEnd := strings.Index(token.FullText[token.End:], "\n")
+	return token.FullText[token.End : token.End+lineEnd]
+}
+
+var CYAN = color.New(color.FgCyan).SprintfFunc()
+var RED = color.New(color.FgRed).SprintFunc()
+
+func printTokenInLine(token *Token) {
+	if token.Filename == "stuff/main.go" {
+		fmt.Printf(
+			"%s %s%s%s\n",
+			CYAN("%s:%d:%d", token.Filename, token.LineNum, token.ColNum()),
+			token.Prefix(), RED(token.Text()), token.Suffix(),
+		)
 	}
 }
 
@@ -366,7 +392,16 @@ func tokenize(filename, text string) [][]int {
 					}
 					j = consumeContractions(text, j, n)
 					// fmt.Println("title:", text[start:j], "line:", lineNum+1, "lineStart:", lineStart, "start:", start, "j:", j)
-					printTokenInLine(filename, text, lineStart, lineNum + 1, start - lineStart + 1, start, j)
+					// printTokenInLine(filename, text, lineStart, lineNum + 1, start - lineStart + 1, start, j)
+					printTokenInLine(&Token{
+						Filename:  filename,
+						FullText:  text,
+						LineNum:   lineNum + 1,
+						LineStart: lineStart,
+						Start:     start,
+						End:       j,
+					})
+
 					tokens = append(tokens, []int{start, j})
 					i = j
 					continue
