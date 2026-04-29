@@ -23,25 +23,25 @@ var defaultConfigData []byte
 var wordlistFiles embed.FS
 
 type Language struct {
-	Key      string   `yaml:"-"`
-	Addable *bool `yaml:"addable"`
-	Includes []string `yaml:"includes"`
+	Key             string   `yaml:"-"`
+	Addable         *bool    `yaml:"addable"`
+	Includes        []string `yaml:"includes"`
 	includesMatcher *gitignore.Matcher
-	Locale   []string `yaml:"locale"`
-	Hashbangs []string `yaml:"hashbangs"`
-	wordlist map[string]struct{}
+	Locale          []string `yaml:"locale"`
+	Hashbangs       []string `yaml:"hashbangs"`
+	wordlist        map[string]struct{}
 }
 
 type Config struct {
-	WordMinimumLength int      `yaml:"word_minimum_length"`
-	KeyHeuristicWeight int      `yaml:"key_heuristic_weight"`
-	KeyMinimumLength int      `yaml:"key_minimum_length"`
-	Excludes           []string `yaml:"excludes"`
+	WordMinimumLength  int                 `yaml:"word_minimum_length"`
+	KeyHeuristicWeight int                 `yaml:"key_heuristic_weight"`
+	KeyMinimumLength   int                 `yaml:"key_minimum_length"`
+	Excludes           []string            `yaml:"excludes"`
 	Languages          map[string]Language `yaml:"languages"`
 }
 
 func isNil(i interface{}) bool {
-   return i == nil || reflect.ValueOf(i).IsNil()
+	return i == nil || reflect.ValueOf(i).IsNil()
 }
 
 func (c *Config) MatchingLanguages(filename string) ([]*Language, error) {
@@ -76,7 +76,7 @@ func (c *Config) loadWordlists(wordlistFSs ...fs.ReadFileFS) error {
 		value.wordlist = make(map[string]struct{})
 		for _, wordlistFS := range wordlistFSs {
 			// TODO: LOCALES
-			txt, err := wordlistFS.ReadFile(key+".txt")
+			txt, err := wordlistFS.ReadFile(key + ".txt")
 			// fmt.Println("reading wordlist for", key, err)
 			if os.IsNotExist(err) {
 				continue
@@ -226,13 +226,13 @@ func main() {
 
 var (
 	// [Word], [Word]Word [Word]'s [Wordn't]
-	title  = `\p{Lu}\p{Ll}+(?:['’](?:\p{Ll}{2,}|[a-rt-z]))*`
+	title = `\p{Lu}\p{Ll}+(?:['’](?:\p{Ll}{2,}|[a-rt-z]))*`
 	// [WORD] [WORD]Word [WORDN'T] [WORD]'S [WORD]'s [WORD]s
-	upper  = `\p{Lu}+(?:['’]\p{Lu}+)*s?\b`
+	upper = `\p{Lu}+(?:['’]\p{Lu}+)*s?\b`
 	// [word] [word]'s [wordn't]
-	lower  = `\p{Ll}+(?:['’](?:\p{Ll}{2,}|[a-rt-z]))*`
+	lower = `\p{Ll}+(?:['’](?:\p{Ll}{2,}|[a-rt-z]))*`
 	// for characters in [:alpha:] that aren't in [:lower:] or [:upper:] e.g. Arabic
-	other  = `[\p{Lo}\p{Lm}]+`
+	other = `[\p{Lo}\p{Lm}]+`
 
 	// Combine them into the final TERM_RE
 	// TODO: Put a non capture group around each term to make the "|" better?
